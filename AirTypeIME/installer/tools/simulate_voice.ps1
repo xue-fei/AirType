@@ -1,21 +1,22 @@
 <#
 .SYNOPSIS
-    模拟 AirMic Node 通过 WebSocket 推裸 PCM 帧，验证 AirType 上屏链路（零第三方依赖）。
+    模拟 AirMic Node 通过 WebSocket 推裸 PCM 帧，验证桥接服务的帧协议（零第三方依赖）。
 
 .DESCRIPTION
-    AirType 输入法被激活后，内部会在 config\airtype.toml 指定的端口起 WebSocket 服务。
+    桥接服务（tools\start_sogou_bridge.ps1）按 config\sogou_bridge.json 起 WebSocket 服务。
     本脚本伪装成 ESP32 麦克风连上去，依次发 START -> AUDIO... -> END，
-    再接收 STATUS / TEXT 帧，打印识别结果。用来在没有硬件时验证：
-      - 服务是否起来（端口在听）
-      - ASR（mock 引擎）是否返回文本
-      - TSF 是否把文本写到光标处、悬浮图标是否跟随
+    再接收 STATUS / TEXT 帧打印结果。用来在没有硬件时验证：
+      - 桥接服务是否起来（端口在听）
+      - START/AUDIO/END 帧是否被正确接收
+      - STATUS(ready/recognizing/done) 与 TEXT 占位帧是否正常回传
+    本方案不产出识别文本，识别与上屏由搜狗输入法完成。
 
     默认发 440Hz 正弦波；mock 引擎不关心音频内容，照样返回 mock_text。
     也可用 -Wav 推一段真实录音（必须 16kHz/16bit/mono）。
 
 .PARAMETER ServerHost / Port / Path
     WebSocket 地址，默认 ws://127.0.0.1:8765/ws，需与安装目录下
-    %ProgramFiles%\AirType\config\airtype.toml 的 [server] 一致。
+    %ProgramFiles%\AirType\config\sogou_bridge.json 的 port / path 一致。
 
 .PARAMETER DurationMs
     模拟按住 PTT 的时长（毫秒），默认 1500。
@@ -149,8 +150,8 @@ try {
     [void]$ws.ConnectAsync($uri, $cts.Token).GetAwaiter().GetResult()
 } catch {
     Fail ("连接失败: $($_.Exception.Message)`n" +
-          "  1) 先把系统输入法切到中文(AirType)，服务在 DLL 激活后才启动；`n" +
-          "  2) 确认端口与 %ProgramFiles%\AirType\config\airtype.toml 的 [server].port 一致。")
+          "  1) 先运行 %ProgramFiles%\AirType\tools\start_sogou_bridge.ps1 启动桥接服务；`n" +
+          "  2) 确认端口与 %ProgramFiles%\AirType\config\sogou_bridge.json 的 port 一致。")
 }
 Log "已连接。" 'Green'
 
@@ -260,7 +261,7 @@ while (-not $cts.IsCancellationRequested -and -not $gotText) {
 $first = if ($null -ne $firstPartialMs) { "${firstPartialMs}ms" } else { 'n/a' }
 Log "首字=$first  总耗时=$([int]$recvWatch.ElapsedMilliseconds)ms" 'Yellow'
 if ($gotText) {
-    Log '验证完成：识别文本已返回，查看输入框是否落字、悬浮图标是否贴在光标右侧。' 'Green'
+    Log '验证完成：帧已被桥接程序接收。本方案不产出文本，识别与上屏由搜狗输入法完成。' 'Green'
 } else {
     Log '未收到最终文本（超时或服务无响应）。检查 DLL 是否已激活、注入模式是否为 clipboard_paste。' 'DarkYellow'
 }

@@ -1,0 +1,13 @@
+{
+  "bind": "0.0.0.0",
+  "port": 8765,
+  "path": "/ws",
+  "device_keyword": "CABLE Input",
+  "hotkey": "rctrl",
+  "hotkey_mode": "hold",
+  "sample_rate": 16000,
+  "channels": 1,
+  "bits_per_sample": 16,
+  "buffers": 8,
+  "tail_flush_ms": 250
+}

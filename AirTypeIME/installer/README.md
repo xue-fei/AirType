@@ -1,88 +1,85 @@
-# AirType TSF 安装器
+# AirType → 搜狗输入法 桥接安装器
 
-一键安装 / 更新 / 卸载 AirType 文本服务，**不需要手工 `regsvr32`**。
+当前主线方案：**把 AirMic 送来的音频转发给搜狗输入法语音输入**，由搜狗完成识别与上屏。
+自研 TSF 输入法、本地 sherpa ASR、文本注入链路的代码与配置已从仓库移除，不再打包。
 
-## 两种打包方案
+## 产物与安装内容
 
-| 方案 | 产物 | 说明 |
-|---|---|---|
-| **Inno Setup（推荐）** | `dist\AirType-Setup-<版本>-x64-inno.exe` | 带正规安装向导、中文界面、自动/静默/卸载参数；DLL 注册由 `regserver` 标志完成 |
-| 7-Zip SFX（旧） | `dist\AirType-Setup-<版本>-x64.exe` / `.zip` | 自解压后跑 `INSTALL.bat` → PowerShell 自提权注册，无向导 |
-
-两者装到同一个 `%ProgramFiles%\AirType`，注册表 `InprocServer32` 都固定指向该目录。
-
-## 产物（Inno Setup EXE）
-
-双击 `dist\AirType-Setup-0.2.0-x64-inno.exe` 即可，向导里可改安装目录。安装内容：
+Inno Setup 6 产物：`dist\AirType-Bridge-Setup-<版本>-x64.exe`（需管理员）。
+双击安装到 `%ProgramFiles%\AirType`：
 
 ```
-airtype_tsf.dll          TSF 文本服务外壳（安装时自动 DllRegisterServer）
-airtype_ffi.dll          Rust 核心（ASR + WebSocket）
-airtype_tsf_probe.exe    诊断探针（不注入、不注册）
-config\airtype.toml      默认配置模板（已存在时不覆盖）
-tools\simulate_voice.ps1 模拟音频工具（无需硬件/Python 验证上屏）
-tools\close_status.ps1   清理残留悬浮图标工具
-VERIFY.md                安装后自检指南
+tools\sogou_bridge.py            桥接主程序（零第三方依赖）
+tools\start_bridge.cmd           双击启动服务（内含 -ExecutionPolicy Bypass）
+tools\start_sogou_bridge.ps1     启动服务（命令行入口）
+tools\check_sogou_bridge.ps1     环境自检（只读）
+tools\uninstall_legacy_tsf.ps1   清理旧 TSF 输入法注册（默认只报告）
+tools\install_vbcable.ps1        一键下载并提权安装 VB-Audio 虚拟声卡驱动
+tools\simulate_voice.ps1         帧协议自检（伪装 AirMic 推流）
+config\sogou_bridge.json         配置（已存在时不覆盖）
+docs\SOGOU_BRIDGE.md             完整配置与排障文档
+VERIFY.md                        安装后自检指引
 ```
 
-**验证方法见 `VERIFY.md`**——核心步骤：切到 AirType 输入法 → 打开记事本 →
-运行 `& "$env:ProgramFiles\AirType\tools\simulate_voice.ps1"`，观察落字与悬浮图标。
+**安装器不代装依赖**：Python 3.8+、VB-Audio Virtual Cable、搜狗输入法 Windows 版
+都需要用户自行安装与设置，步骤见 `VERIFY.md` 与 `docs/SOGOU_BRIDGE.md`。
+安装向导最后有一个不勾选的可选项「安装 VB-Audio 虚拟声卡驱动」，勾了会调用
+`install_vbcable.ps1` 从官网下载并提权安装（官方许可禁止把驱动包集成进安装包），
+装完需重启。安装器不注册 DLL、不改注册表、不重启 explorer。
+开始菜单提供「启动 AirType 桥接」与「环境自检」两个快捷方式；前者指向 `start_bridge.cmd`，
+双击即可，不需要手工放开 PowerShell 执行策略。
 
 ## 生成安装包
 
 ```powershell
-# 1. 先构建/刷新 dist 里的 DLL（Release）
-powershell -ExecutionPolicy Bypass -File build_installer.ps1
-#   或跳过构建，仅用现有 DLL 更新包内文件：
-#   powershell -ExecutionPolicy Bypass -File build_installer.ps1 -SkipBuild
-
-# 2. 编译 Inno Setup 安装 EXE
 powershell -ExecutionPolicy Bypass -File build_inno.ps1
 ```
 
-`build_inno.ps1` 需要已安装 Inno Setup 6（编译器 `ISCC.exe`）。脚本会自动到
-`%LOCALAPPDATA%\Programs\Inno Setup 6` 和 Program Files 下查找。需中文界面时，
-把官方 `ChineseSimplified.isl` 放进 Inno Setup 的 `Languages\` 目录（6.7.4 安装包不自带）。
+`build_inno.ps1` 需要已安装 Inno Setup 6（编译器 `ISCC.exe`），会先核对所有源文件
+再编译。需中文界面时把官方 `ChineseSimplified.isl`（备份在 `installer\languages\`）
+放进 Inno Setup 的 `Languages\` 目录：
+`https://raw.githubusercontent.com/jrsoftware/issrc/refs/heads/main/Files/Languages/ChineseSimplified.isl`。
 
-Inno Setup 支持的常用参数：
+常用参数：
 
 ```
-AirType-Setup-0.2.0-x64-inno.exe /SILENT        # 静默安装
-AirType-Setup-0.2.0-x64-inno.exe /VERYSILENT     # 完全无界面
-AirType-Setup-0.2.0-x64-inno.exe /DIR="D:\AirType" /SILENT
+AirType-Bridge-Setup-0.3.0-x64.exe /SILENT
+AirType-Bridge-Setup-0.3.0-x64.exe /VERYSILENT
+AirType-Bridge-Setup-0.3.0-x64.exe /DIR="D:\AirType" /SILENT
 ```
 
-## 安装 / 更新
+## 安装 / 升级 / 卸载
 
-双击 EXE → UAC 点"是" → 下一步即可。安装器做这些事：
+- AppId 沿用旧版，从 TSF 版升级会覆盖同一卸载项，不会留下两个 AirType。
+- 升级不覆盖 `config\sogou_bridge.json`（用户改过快捷键/端口要保留）。
+- 卸载：控制面板「应用和功能」→ AirType 语音输入桥接，或安装目录下 `unins000.exe`。
+- 从 TSF 版升级过来的机器，卸载时会清掉遗留的 `versions\` / `lib\` / `models\` 目录。
+- 若旧 TSF 输入法仍注册在 CTF/TIP（会抢 8765 端口），先跑
+  `& "$env:ProgramFiles\AirType\tools\uninstall_legacy_tsf.ps1"` 看报告，确认后加 `-Apply`。
 
-1. 申请管理员权限
-2. 复制 DLL / 配置 / 工具到 `%ProgramFiles%\AirType`
-3. `regserver` 标志调用新 DLL 的 `DllRegisterServer`（STA 线程，与 DLL 内部 `CoInitializeEx(APARTMENTTHREADED)` 兼容），注册表 `InprocServer32` 固定指向安装目录
-4. `[Code]` 段清掉旧的 en-US profile（键盘布局里只剩一个中文 AirType）
-5. 写"应用和功能"卸载项，重启 `explorer.exe` 让键盘布局刷新
+## 历史
 
-**关键收益**：注册路径固定。日后重建 DLL，重新跑上面两步即可覆盖，不必手动注册。
-
-## 卸载
-
-三种方式等价：
-
-- 控制面板「应用和功能」→ AirType 语音输入 → 卸载
-- 运行安装目录下的 `unins000.exe`
-- 静默：`AirType-Setup-0.2.0-x64-inno.exe /SILENT /UNINSTALL`
-
-卸载时 `regserver` 自动调 `DllUnregisterServer` 反注册并清 profile。
+旧 TSF / 本地 ASR 方案的 Rust 工程、C++ 外壳、配置、打包脚本与开关脚本已从仓库移除；
+旧 `airtype.iss` 内容见 git 历史。仅保留 `uninstall_legacy_tsf.ps1` 用于清理老版本
+留下的系统注册项（会抢 8765 端口）。
 
 ## 常见问题
 
-- **卸载后悬浮图标还留在屏幕上**：TSF 被系统注入到所有进程，卸载只删注册表/文件，已加载 DLL 的进程不会自行关闭图标。新版安装包在卸载时会广播关闭消息；若仍残留（旧版 DLL 或权限隔离），管理员运行安装目录下的清理工具：
+- **`.ps1` 报「running scripts is disabled on this system」**：系统默认是
+  `Restricted` 执行策略。优先双击 `start_bridge.cmd`（已内置 `-ExecutionPolicy Bypass`），
+  或只给当前窗口临时放行，不改系统设置、不需要管理员：
   ```powershell
-  & "$env:ProgramFiles\AirType\tools\close_status.ps1"
+  Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+  .\start_sogou_bridge.ps1
   ```
-  它会广播 `AirTypeTsf.Shutdown` 并按窗口类名兜底关闭。新版 DLL 只在光标定位成功时才显示图标，不会再钉在左上角。
-- **"目标文件被占用"**：说明有进程仍加载着旧 TSF DLL（chrome / 微信 / explorer 等）。关掉相关程序，或注销重新登录后重试。Inno Setup 会提示要关闭的进程。
-- **安装后键盘布局没刷新**：安装器默认重启 explorer；若没生效，手动重启 explorer 或重新登录。
-- **Inno Setup EXE 里没有中文选项**：6.7.4 安装包不自带中文 `.isl`，需把官方 `ChineseSimplified.isl` 放到 Inno Setup 安装目录的 `Languages\` 下再重新编译。
-- **注册成功但文字不落字**：确认配置项 `inject.mode` 与目标应用一致；用 `airtype_tsf_probe.exe --uia` / `--dllselftest` 诊断（见上层 README）。
-- **32 位进程**：当前产物为 x64，仅注册到 64 位视图。32 位程序里不会出现 AirType 输入法。
+  也可用 `powershell -ExecutionPolicy Bypass -File .\start_sogou_bridge.ps1` 一次起。
+- **`check_sogou_bridge.ps1` 报 CABLE Input/Output 缺失**：跑
+  `powershell -ExecutionPolicy Bypass -File "$env:ProgramFiles\AirType\tools\install_vbcable.ps1"`，
+  弹出 UAC 时点「是」，装完重启。
+- **桥接启动报端口绑定失败**：8765 被旧 TSF 输入法或另一个桥接实例占用，
+  先清理旧输入法，或 `--port 8767` 并同步改 AirMic 配置。
+- **有音频但搜狗不出字**：确认搜狗语音输入的麦克风是 `CABLE Output`，
+  语音快捷键是默认的**右 Ctrl 长按说话**（按下 PTT 时电脑右 Ctrl 应处于按下状态）；
+  若改过键，同步改 `hotkey` / `hotkey_mode`，并用短句单独实测。
+- **`simulate_voice.ps1` 最后 `[TEXT]` 为空是故意的**：本方案不产出文本，
+  空串只是让旧客户端正常收尾，识别文字由搜狗直接上屏。
