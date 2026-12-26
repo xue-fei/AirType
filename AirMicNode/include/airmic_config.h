@@ -112,6 +112,14 @@ static constexpr uint32_t WS_RECONNECT_MS   = 2000;
 static constexpr uint32_t ERROR_LED_MS      = 2000;  // 错误灯效持续时间
 static constexpr uint32_t STATS_INTERVAL_MS = 15000; // 串口打印堆/丢帧统计
 
+// ---- 关机 / 深睡 --------------------------------------------------------
+// 手势：「轻点一下（<PTT_CANCEL_MS 的短按，本就会被 CANCEL）+ 500ms 内再按下」。
+// 长按讲话最长 50s，绝不能用「按住 N 秒」判关机，否则长句会被砍断。
+static constexpr uint32_t POWER_GESTURE_GAP_MS  = 500;    // 两次短按的最大间隔
+static constexpr uint32_t POWER_HINT_MS         = 1200;   // 关机提示灯效 / 等松手时长
+static constexpr uint32_t POWER_GESTURE_ABORT_MS = 400;   // 第二击按住超过此时长视为想说话，取消关机
+static constexpr uint32_t POWER_IDLE_MS         = 300000; // 空闲 5 分钟自动深睡
+
 // ---- 网页上传（没接麦克风 / PTT 时的替代输入，见 web_upload.cpp）--------------
 // STA 连上后起 WebServer：录音页 + /upload（multipart 文件）+ /api/state。
 // 收到的 WAV 剥掉头存进 PSRAM，再按协议帧重放给 daemon。

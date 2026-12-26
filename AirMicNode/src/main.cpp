@@ -18,6 +18,9 @@
 #include <cstring>
 #include <string>
 
+#include <esp_sleep.h>
+#include <esp_wifi.h>
+
 #include "airmic_config.h"
 #include "audio_capture.h"
 #include "credential_store.h"
@@ -52,6 +55,10 @@ uint32_t    g_bootUntilMs      = 0;
 uint32_t    g_framesSent       = 0;
 bool        g_waitingRelease   = false;  // 超时强制结束后，等真实松键
 bool        g_webStarted       = false;  // STA 连上后起一次网页服务
+uint32_t    g_lastShortMs      = 0;      // 上次短按松开时刻（0 = 手势窗口未开）
+uint32_t    g_powerOffMs       = 0;      // 进入关机确认态的时刻
+bool        g_poweringOff      = false;  // 关机确认态：亮提示灯、等松手再睡
+uint32_t    g_lastActivityMs   = 0;      // 最近一次有效活动（空闲自动睡计时用）
 String      g_deviceId;
 
 uint16_t nextSeq() {
@@ -166,10 +173,28 @@ void finishRecording(bool cancel, bool forced) {
 void handleButton(uint32_t now) {
     const PttEvent ev = button.update();
 
+    // 关机确认态里按键事件不再进入录音流程；checkPowerOff() 只看 button.down()。
+    if (g_poweringOff) {
+        return;
+    }
+
     if (ev == PttEvent::Press) {
         if (g_waitingRelease) {
+            g_lastShortMs = 0;
             return;  // 超时强制结束后的残留按住，忽略
         }
+        // 双击手势第二击：上次短按松开在窗口内 -> 进关机确认态，不发 START。
+        // 第一击的 CANCEL 收尾期间 g_state 可能还是 Uploading，故不检查 g_state。
+        if (g_lastShortMs != 0 &&
+            (now - g_lastShortMs) <= POWER_GESTURE_GAP_MS &&
+            !web.busy()) {
+            g_lastShortMs = 0;
+            g_poweringOff = true;
+            g_powerOffMs  = now;
+            Serial.println("[PWR] 检测到双击短按，准备关机（松手后进入深睡）");
+            return;
+        }
+        g_lastShortMs = 0;  // 新的一次正常按下，关掉手势窗口
         if (!wifi.connected() || !net.connected()) {
             Serial.println("[PTT] 网络未就绪，忽略按键");
             markError();
@@ -208,10 +233,14 @@ void handleButton(uint32_t now) {
     if (ev == PttEvent::Release) {
         if (g_waitingRelease) {
             g_waitingRelease = false;
+            g_lastShortMs    = 0;
             return;
         }
         if (g_state == DeviceState::Recording) {
-            finishRecording((now - g_pressMs) < PTT_CANCEL_MS, false);
+            const bool shortPress = (now - g_pressMs) < PTT_CANCEL_MS;
+            finishRecording(shortPress, false);
+            // 只有短按才开手势窗口；一次正常讲话（长按）立刻清零。
+            g_lastShortMs = shortPress ? now : 0;
         }
     }
 }
@@ -243,6 +272,59 @@ void checkTimeouts(uint32_t now) {
     }
 }
 
+/// 断开网络后进入深睡，PTT（RTC GPIO2，高电平）作 ext0 唤醒源。
+/// 注意 ext0 是**电平**唤醒：调用前必须保证 PTT 已松开，否则会立刻被自己唤醒。
+void enterDeepSleep() {
+    Serial.println("[PWR] 断开网络，进入深睡（按 PTT 唤醒）");
+    audio.setRecording(false);
+    audio.flush();
+    wifi.setHighPerformance(false);
+    net.loop();
+    WiFi.disconnect(true);
+    esp_wifi_stop();
+    delay(200);  // 只在关机时阻塞一次：让桥接感知断连、松开右 Ctrl
+    esp_sleep_enable_ext0_wakeup(
+        static_cast<gpio_num_t>(PIN_PTT), AIRMIC_PTT_ACTIVE_LOW ? 0 : 1);
+    esp_deep_sleep_start();  // 不会返回
+}
+
+/// 关机确认态：亮提示灯，等第二击松手；第二击变长按则取消（当作想说话）。
+void checkPowerOff(uint32_t now) {
+    if (!g_poweringOff) {
+        return;
+    }
+    if (button.down()) {
+        if ((now - g_powerOffMs) > POWER_GESTURE_ABORT_MS) {
+            Serial.println("[PWR] 关机取消（第二击为长按，判定为要说话）");
+            g_poweringOff = false;
+            g_lastShortMs = 0;
+        }
+        return;
+    }
+    if ((now - g_powerOffMs) < POWER_HINT_MS) {
+        return;  // 提示灯效走完再睡
+    }
+    enterDeepSleep();
+}
+
+/// 空闲 5 分钟自动深睡。录音/识别/网页上传/按键/断网期间都不计入空闲。
+void checkIdleSleep(uint32_t now) {
+    if (g_poweringOff) {
+        return;
+    }
+    const bool busy = g_state != DeviceState::Idle || button.down() ||
+                      web.busy() || !wifi.connected() || !net.connected();
+    if (busy) {
+        g_lastActivityMs = now;
+        return;
+    }
+    if ((now - g_lastActivityMs) >= POWER_IDLE_MS) {
+        Serial.printf("[PWR] 空闲 %lus，自动深睡\n",
+                      static_cast<unsigned long>(POWER_IDLE_MS / 1000));
+        enterDeepSleep();  // 空闲态 PTT 必然已松开，可直接睡
+    }
+}
+
 void heartbeat(uint32_t now) {
     if (net.connected() && (now - g_lastPingMs) >= HEARTBEAT_MS) {
         g_lastPingMs = now;
@@ -252,7 +334,9 @@ void heartbeat(uint32_t now) {
 }
 
 void updateLed(uint32_t now) {
-    if (now < g_bootUntilMs) {
+    if (g_poweringOff) {
+        led.set(LedState::Boot);  // 快闪：即将关机，等松手
+    } else if (now < g_bootUntilMs) {
         led.set(LedState::Boot);
     } else if (now < g_errorUntilMs) {
         led.set(LedState::Error);
@@ -298,6 +382,12 @@ void setup() {
     delay(200);
     Serial.println();
     Serial.println("=== AirMic Node / AirTypeIME 帧协议 v1 ===");
+    // 深睡唤醒是一次完整重启；此时 PTT 还按着，不能让 waitPttHold() 误判成强制配网。
+    const bool wokeByPtt =
+        esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0;
+    if (wokeByPtt) {
+        Serial.println("[PWR] PTT 唤醒（深睡后重启，Wi-Fi/WS 重连中）");
+    }
 
     led.begin();
     led.set(LedState::Boot);
@@ -322,7 +412,7 @@ void setup() {
 
     // 已有凭据时，开机按住 PTT 强制重新配网（换路由器 / 纠正错误凭据）
     bool forceProvisioning = !haveCreds;
-    if (haveCreds && waitPttHold()) {
+    if (haveCreds && !wokeByPtt && waitPttHold()) {
         Serial.println("[配网] 开机按住 PTT，强制进入配网模式");
         forceProvisioning = true;
     }
@@ -352,7 +442,8 @@ void setup() {
     net.onServerFrame(onServerFrame, nullptr);
     net.begin(creds);  // 地址优先取 NVS 里配过的，缺省用编译期 AIRTYPE_HOST/PORT
 
-    g_bootUntilMs = millis() + 1000;
+    g_bootUntilMs     = millis() + 1000;
+    g_lastActivityMs  = millis();
     Serial.printf("设备 ID: %s\n", g_deviceId.c_str());
     Serial.printf("PC 端: %s:%u（%s）\n", airmicEffectiveHost(creds).c_str(),
                   static_cast<unsigned>(airmicEffectivePort(creds)),
@@ -364,6 +455,9 @@ void setup() {
     Serial.printf("交互: 短按 <%lums 取消 / 最长 %lus 自动结束\n",
                   static_cast<unsigned long>(PTT_CANCEL_MS),
                   static_cast<unsigned long>(MAX_RECORD_MS / 1000));
+    Serial.printf("关机: 轻点一下 + %lums 内再按下（松手后深睡）/ 空闲 %lus 自动深睡 / 按 PTT 唤醒\n",
+                  static_cast<unsigned long>(POWER_GESTURE_GAP_MS),
+                  static_cast<unsigned long>(POWER_IDLE_MS / 1000));
     Serial.println("待机中（状态灯慢闪）...");
 }
 
@@ -394,6 +488,8 @@ void loop() {
     heartbeat(now);
     updateLed(now);
     printStats(now);
+    checkPowerOff(now);
+    checkIdleSleep(now);
 
     delay(1);  // 让出 CPU 给 FreeRTOS IDLE / Wi-Fi 任务
 }

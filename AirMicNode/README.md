@@ -20,6 +20,7 @@ PC 端把裸 PCM 写进虚拟声卡 `CABLE Input`，并按下/松开**右 Ctrl**
 | 心跳 | 每 5s `PING`，服务端回 `PONG` |
 | 服务端消息 | 解析 `STATUS` / `TEXT`，串口打印识别结果 |
 | 保护 | 50s 自动结束、上传超时、录音中断网丢弃缓冲、队列满丢最旧帧 |
+| 关机 / 深睡 | 双击短按关机、空闲 5 分钟自动深睡、按 PTT（GPIO2 / ext0）唤醒；长按讲话不会误关机 |
 
 ## 目录
 
@@ -188,14 +189,18 @@ python ../AirTypeIME/tools/mock_airmic.py --duration-ms 300
 | `AIRMIC_LED_WS2812` | 1 | 1 = 板载 WS2812 RGB（GPIO48）；0 = 外接单色 LED（GPIO2）|
 | `PIN_WS2812` | 48 | 板载灯信号脚，可在 `secrets.h` 覆盖（个别板型为 GPIO21）|
 | `AIRMIC_LED_ACTIVE_HIGH` | 1 | LED 电平极性 |
-| `AIRMIC_PTT_ACTIVE_LOW` | 1 | 按键极性（内部上拉）|
+| `AIRMIC_PTT_ACTIVE_LOW` | 0 | 按键极性（0 = 按下 3V3 / 高电平有效，需外部下拉 10kΩ）|
 | `AIRMIC_I2S_LEFT_CHANNEL` | 1 | 0 = 切右声道（L/R 接 VDD 时）|
 | `AIRMIC_DEVICE_ID` | 空 | 空则由 MAC 生成 `airmic-XXXXXX` |
 | `PTT_CANCEL_MS` | 250 | 短按取消阈值 |
 | `MAX_RECORD_MS` | 50000 | 忘记松键的兜底（服务端 60000）|
-| `AUDIO_QUEUE_LEN` | 8 | 采集→发送的帧队列深度 |
+| `AUDIO_QUEUE_LEN` | 32 | 采集→发送的帧队列深度（640B × 32 ≈ 640ms 缓冲）|
+| `POWER_GESTURE_GAP_MS` | 500 | 双击关机：两次短按的最大间隔 |
+| `POWER_HINT_MS` | 1200 | 关机提示灯效 / 等松手时长 |
+| `POWER_GESTURE_ABORT_MS` | 400 | 第二击按住超过此时长取消关机（判定为想说话）|
+| `POWER_IDLE_MS` | 300000 | 空闲 5 分钟自动深睡 |
 | `PROVISION_TIMEOUT_MS` | 300000 | 配网页面等待上限（5 分钟）|
-| `PTT_BOOT_HOLD_MS` | 250 | 开机按住 PTT 强制配网的窗口 |
+| `PTT_BOOT_HOLD_MS` | 250 | 开机按住 PTT 强制配网的窗口（深睡唤醒时跳过）|
 | `PROVISION_SCAN_MAX` | 12 | 配网页面最多列出多少个附近热点 |
 | `AIRTYPE_HOST` | `192.168.1.100` | PC 端地址**编译期默认**；NVS 里配过就以 NVS 为准 |
 | `AIRTYPE_PORT` | 8765 | PC 端端口**编译期默认**；同上 |
@@ -228,6 +233,6 @@ python ../AirTypeIME/tools/mock_airmic.py --duration-ms 300
 - **配网页面无认证**：热点与页面均无密码，任何能连上热点的人都能改这台设备的 Wi-Fi / PC 地址。仅建议在家庭局域网内使用。
 - **连续按键**：上一段识别结果尚未返回时（`Uploading`），新按键会被忽略，避免并发 ASR 与 seq 错乱。
 - **编码**：v1 裸 PCM 256kbps，与既有三端音频流系统一致；换 Opus / ADPCM 只需改 `START` 的 `codec` 与 PC 端 `audio.rs` 的解码层。
-- **电源管理**：只做了 modem sleep 与录音时高性能切换，未做轻休眠/按键唤醒（会断 Wi-Fi，需重连策略配合）。
+- **电源管理**：modem sleep + 录音时高性能切换 + 深睡按键唤醒已做。深睡唤醒等于重启（Wi-Fi/WS 需 1~2s 重连），且板载无欠压保护，深睡仍耗约 1~2mA；长期存放需物理断电。详见 [docs/WIRING.md](docs/WIRING.md) 的「电源 / 电池 / 开关机」。
 - **上屏依赖搜狗**：固件与桥接程序都不做文本注入；搜狗语音输入必须已开启、麦克风设为 `CABLE Output`、语音快捷键保持默认右 Ctrl，否则桥接只会转发音频而不出字。
 - 音频采集跑在 core 0，WebSocket 跑在 Arduino loop（core 1），避免跨任务调用非线程安全的 `WebSocketsClient`。
