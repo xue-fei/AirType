@@ -5,8 +5,8 @@
 //   松开     -> 排空在途音频帧 -> END；按住 < 250ms 则发 CANCEL
 //   服务端   -> STATUS(recognizing/done/cancelled/error) + TEXT
 //
-// 当前服务端是 PC 端 sogou_bridge.py：它把 PCM 写进虚拟声卡 CABLE Input，
-// 按下/松开右 Ctrl 触发搜狗语音输入，识别与上屏由搜狗完成。
+// 当前服务端是 PC 端 AirType.exe（0.4.0 起；旧版是 sogou_bridge.py）：它把 PCM 写进
+// 虚拟声卡 CABLE Input，按下/松开右 Ctrl 触发搜狗语音输入，识别与上屏由搜狗完成。
 // 因此 TEXT 帧是**空串占位**（仅为兼容 v1 客户端收尾），固件不会再打印识别文字。
 //
 // seq 采用全局连续递增（不做「每段从 0 重置」）：服务端 Session 用
@@ -23,6 +23,7 @@
 
 #include "airmic_config.h"
 #include "audio_capture.h"
+#include "battery_monitor.h"
 #include "credential_store.h"
 #include "net_client.h"
 #include "protocol.h"
@@ -373,6 +374,12 @@ void printStats(uint32_t now) {
                   wifi.connected() ? "up" : "down",
                   net.connected() ? "up" : "down",
                   web.stateName());
+    Serial.printf("[BAT] GPIO%d=%lumV / 电池=%lumV / %u%% / %s\n",
+                  PIN_BATTERY_SENSE,
+                  static_cast<unsigned long>(battery.senseMv()),
+                  static_cast<unsigned long>(battery.voltageMv()),
+                  static_cast<unsigned>(battery.percent()),
+                  battery.levelName());
 }
 
 }  // namespace
@@ -392,6 +399,7 @@ void setup() {
     led.begin();
     led.set(LedState::Boot);
     button.begin();
+    battery.begin();
     if (!audio.begin()) {
         Serial.println("[I2S] 初始化失败：请检查接线与引脚配置");
         markError();
@@ -458,6 +466,10 @@ void setup() {
     Serial.printf("关机: 轻点一下 + %lums 内再按下（松手后深睡）/ 空闲 %lus 自动深睡 / 按 PTT 唤醒\n",
                   static_cast<unsigned long>(POWER_GESTURE_GAP_MS),
                   static_cast<unsigned long>(POWER_IDLE_MS / 1000));
+    Serial.printf("电池: GPIO%d(USB_IN) 分压采样 / 每 %lus 空闲时更新 / 二极管压降补偿 %lumV\n",
+                  PIN_BATTERY_SENSE,
+                  static_cast<unsigned long>(BATTERY_POLL_MS / 1000),
+                  static_cast<unsigned long>(BATTERY_DIODE_DROP_MV));
     Serial.println("待机中（状态灯慢闪）...");
 }
 
@@ -487,6 +499,8 @@ void loop() {
     checkTimeouts(now);
     heartbeat(now);
     updateLed(now);
+    // 只在空闲时采电池电压：负载电流会改变 BAT60B 压降，忙时读数不可信。
+    battery.update(now, g_state == DeviceState::Idle && !button.down() && !web.busy());
     printStats(now);
     checkPowerOff(now);
     checkIdleSleep(now);

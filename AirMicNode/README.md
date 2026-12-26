@@ -1,6 +1,6 @@
 # AirMic Node
 
-AirType 的硬件端：ESP32-S3 SuperMini + INMP441 数字麦克风 + PTT 按键 + 板载 WS2812，通过 Wi-Fi WebSocket 把语音推给 PC 端桥接程序 `sogou_bridge.py`（端口 8765）。
+AirType 的硬件端：ESP32-S3 SuperMini + INMP441 数字麦克风 + PTT 按键 + 板载 WS2812，通过 Wi-Fi WebSocket 把语音推给 PC 端桥接程序 `AirType.exe`（0.4.0 起；更早是 `sogou_bridge.py`，端口同为 8765）。
 
 **定位**：Wi-Fi 语音输入外设，不是蓝牙麦克风。固件只采集与推流，不实现 ASR；
 PC 端把裸 PCM 写进虚拟声卡 `CABLE Input`，并按下/松开**右 Ctrl** 触发搜狗语音输入，
@@ -21,6 +21,7 @@ PC 端把裸 PCM 写进虚拟声卡 `CABLE Input`，并按下/松开**右 Ctrl**
 | 服务端消息 | 解析 `STATUS` / `TEXT`，串口打印识别结果 |
 | 保护 | 50s 自动结束、上传超时、录音中断网丢弃缓冲、队列满丢最旧帧 |
 | 关机 / 深睡 | 双击短按关机、空闲 5 分钟自动深睡、按 PTT（GPIO2 / ext0）唤醒；长按讲话不会误关机 |
+| 电池电量 | 复用 GPIO3 板载 `USB_IN` 分压，空闲时采样反推电池电压 / 百分比，写入 `/api/state` 与 `[BAT]` 串口日志；插 USB 时显示「充电中」|
 
 ## 目录
 
@@ -139,9 +140,9 @@ SuperMini 的引脚是 **2.54mm 间距、半孔 + 通孔混合焊盘**：焊排�
 
 ```powershell
 # PC 端（另一个终端）：启动桥接服务
-& "$env:ProgramFiles\AirType\tools\start_sogou_bridge.ps1"
-# 或仓库内直接跑
-python ../AirTypeIME/tools/sogou_bridge.py --config ../AirTypeIME/config/sogou_bridge.json
+& "$env:ProgramFiles\AirType\AirType.exe"
+# 仓库内调试跑（先看协议自检，不用真声卡）
+& "..\AirTypeApp\bin\Release\net48\AirType.exe" --port 8767 --dry-run
 ```
 
 无硬件时先验证帧协议能被桥接程序正确接受：
@@ -199,6 +200,10 @@ python ../AirTypeIME/tools/mock_airmic.py --duration-ms 300
 | `POWER_HINT_MS` | 1200 | 关机提示灯效 / 等松手时长 |
 | `POWER_GESTURE_ABORT_MS` | 400 | 第二击按住超过此时长取消关机（判定为想说话）|
 | `POWER_IDLE_MS` | 300000 | 空闲 5 分钟自动深睡 |
+| `PIN_BATTERY_SENSE` | 3 | 板载 `USB_IN` 分压中点（ADC1_CH2），复用测电池电压 |
+| `BATTERY_POLL_MS` | 5000 | 电量采样间隔（仅空闲时）|
+| `BATTERY_DIODE_DROP_MV` | 250 | BAT60B 压降补偿，可在 `secrets.h` 覆盖 |
+| `BATTERY_CALIBRATION` | 1.0 | ADC / 分压误差校准，可在 `secrets.h` 覆盖 |
 | `PROVISION_TIMEOUT_MS` | 300000 | 配网页面等待上限（5 分钟）|
 | `PTT_BOOT_HOLD_MS` | 250 | 开机按住 PTT 强制配网的窗口（深睡唤醒时跳过）|
 | `PROVISION_SCAN_MAX` | 12 | 配网页面最多列出多少个附近热点 |
@@ -233,6 +238,7 @@ python ../AirTypeIME/tools/mock_airmic.py --duration-ms 300
 - **配网页面无认证**：热点与页面均无密码，任何能连上热点的人都能改这台设备的 Wi-Fi / PC 地址。仅建议在家庭局域网内使用。
 - **连续按键**：上一段识别结果尚未返回时（`Uploading`），新按键会被忽略，避免并发 ASR 与 seq 错乱。
 - **编码**：v1 裸 PCM 256kbps，与既有三端音频流系统一致；换 Opus / ADPCM 只需改 `START` 的 `codec` 与 PC 端 `audio.rs` 的解码层。
+- **电池电量为粗测**：复用 GPIO3 的 USB 插入检测分压反推电压，只在空闲时采样、二极管压降用固定值补偿，误差约 ±0.2V；插 USB 充电时读不到电池电压。精确测量需外接分压，见 [docs/WIRING.md](docs/WIRING.md)。
 - **电源管理**：modem sleep + 录音时高性能切换 + 深睡按键唤醒已做。深睡唤醒等于重启（Wi-Fi/WS 需 1~2s 重连），且板载无欠压保护，深睡仍耗约 1~2mA；长期存放需物理断电。详见 [docs/WIRING.md](docs/WIRING.md) 的「电源 / 电池 / 开关机」。
 - **上屏依赖搜狗**：固件与桥接程序都不做文本注入；搜狗语音输入必须已开启、麦克风设为 `CABLE Output`、语音快捷键保持默认右 Ctrl，否则桥接只会转发音频而不出字。
 - 音频采集跑在 core 0，WebSocket 跑在 Arduino loop（core 1），避免跨任务调用非线程安全的 `WebSocketsClient`。

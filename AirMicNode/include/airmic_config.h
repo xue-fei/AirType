@@ -120,6 +120,26 @@ static constexpr uint32_t POWER_HINT_MS         = 1200;   // 关机提示灯效 
 static constexpr uint32_t POWER_GESTURE_ABORT_MS = 400;   // 第二击按住超过此时长视为想说话，取消关机
 static constexpr uint32_t POWER_IDLE_MS         = 300000; // 空闲 5 分钟自动深睡
 
+// ---- 电池电量检测（复用板载 USB_IN 分压，见 battery_monitor.cpp）--------------
+// GPIO3 官方原理图上是 PR1/PR2 100k/100k 的 VBUS 分压中点（网络 USB_IN），
+// 同时也是 ADC1_CH2。电池供电时 VBUS = Vbat - BAT60B 压降，故 Vbat ≈ GPIO3×2 + Vf。
+// 插 USB 时 VBUS 恒 5V，只能判「充电中」，此时不报电量。
+static constexpr int      PIN_BATTERY_SENSE     = 3;
+static constexpr float    BATTERY_DIVIDER        = 2.0f;    // 100k/100k 分压比
+static constexpr size_t   BATTERY_SAMPLES        = 16;      // 平均采样次数（另丢前 2 次）
+static constexpr uint32_t BATTERY_POLL_MS        = 5000;    // 空闲时采样间隔
+static constexpr uint32_t BATTERY_SENSE_MIN_MV   = 1200;    // 低于此视为未接/浮空
+static constexpr uint32_t BATTERY_SENSE_MAX_MV   = 2750;    // 高于此视为读数异常
+static constexpr uint32_t BATTERY_USB_MIN_MV     = 4500;    // VBUS≥此值判为插 USB 充电
+// BAT60B 肖特基压降近似补偿（空闲轻载约 0.2~0.3V）；实测偏差可在 secrets.h 覆盖。
+#ifndef BATTERY_DIODE_DROP_MV
+#  define BATTERY_DIODE_DROP_MV 250
+#endif
+// ADC / 分压电阻误差的校准系数，实测电压偏低就调大一点（如 1.03）。
+#ifndef BATTERY_CALIBRATION
+#  define BATTERY_CALIBRATION 1.0f
+#endif
+
 // ---- 网页上传（没接麦克风 / PTT 时的替代输入，见 web_upload.cpp）--------------
 // STA 连上后起 WebServer：录音页 + /upload（multipart 文件）+ /api/state。
 // 收到的 WAV 剥掉头存进 PSRAM，再按协议帧重放给 daemon。

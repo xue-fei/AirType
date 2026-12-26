@@ -4,6 +4,7 @@
 
 #include <string>
 
+#include "battery_monitor.h"
 #include "net_client.h"
 #include "protocol.h"
 
@@ -171,6 +172,20 @@ void WebUpload::handleState() {
     body += String(static_cast<unsigned long>(_framesSent));
     body += ",\"freeHeap\":";
     body += String(static_cast<unsigned long>(ESP.getFreeHeap()));
+    body += ",\"battery\":{";
+    body += "\"valid\":";
+    body += battery.valid() ? "true" : "false";
+    body += ",\"usb\":";
+    body += battery.usbPlugged() ? "true" : "false";
+    body += ",\"senseMv\":";
+    body += String(static_cast<unsigned long>(battery.senseMv()));
+    body += ",\"mv\":";
+    body += String(static_cast<unsigned long>(battery.voltageMv()));
+    body += ",\"percent\":";
+    body += String(static_cast<unsigned>(battery.percent()));
+    body += ",\"level\":\"";
+    body += battery.levelName();
+    body += "\"}";
     body += "}";
     sendJson(200, body);
 }
@@ -471,6 +486,7 @@ const char* const PAGE_STYLE =
 const char* const PAGE_JS =
     "var btn=document.getElementById('btn'),timerEl=document.getElementById('timer'),"
     "sizeEl=document.getElementById('size'),wsEl=document.getElementById('ws'),"
+    "batEl=document.getElementById('bat'),"
     "msgEl=document.getElementById('msg'),logEl=document.getElementById('log');"
     "var ctx=null,stream=null,source=null,proc=null,chunks=[],recording=false,t0=0,timerId=null;"
     "function log(s){logEl.textContent+=s+'\\n';logEl.scrollTop=logEl.scrollHeight;}"
@@ -480,6 +496,9 @@ const char* const PAGE_JS =
     "async function loadState(){"
     "try{var r=await fetch('/api/state');var j=await r.json();"
     "wsEl.textContent=j.ws?'已连接':'未连接';"
+    "if(j.battery){var b=j.battery;"
+    "batEl.textContent=b.usb?'充电中':(b.valid?"
+    "(b.percent+'% · '+b.level+' · '+b.mv+' mV'):'未知');}"
     "if(!j.started){msg('设备网页服务未启动',true);btn.disabled=true;}"
     "else if(!j.ws){msg('WebSocket 未连接：确认 PC 上 AirType 已激活、地址与防火墙正确',true);}"
     "}catch(e){wsEl.textContent='未知';}}"
@@ -542,7 +561,7 @@ const char* const PAGE_JS =
     "}catch(e){msg('网络错误：'+e.message,true);}"
     "resetBtn();loadState();}"
     "btn.addEventListener('click',function(){if(recording){stop();}else{start();}});"
-    "loadState();";
+    "loadState();setInterval(loadState,10000);";
 
 }  // namespace
 
@@ -558,7 +577,8 @@ void WebUpload::handleRoot() {
               "识别结果由 AirType 写到当前光标处。请先在目标窗口切到 AirType 输入法。</p>"
               "<button id=\"btn\">开始录音</button>"
               "<div class=\"meta\"><span id=\"timer\">0.0 s</span> · "
-              "<span id=\"size\">0 KB</span> · WS <span id=\"ws\">?</span></div>"
+              "<span id=\"size\">0 KB</span> · WS <span id=\"ws\">?</span> · "
+              "电池 <span id=\"bat\">?</span></div>"
               "<div id=\"msg\" class=\"msg\"></div>"
               "<div id=\"log\" class=\"log\"></div>"
               "<script>");

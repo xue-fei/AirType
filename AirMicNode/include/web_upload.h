@@ -3,7 +3,7 @@
 //
 //   GET  /        录音页（Web Audio 采 16k/16bit/mono，封 WAV 上传）
 //   POST /upload  multipart 文件字段 "file"，边收边剥 WAV 头，PCM 存 PSRAM
-//   GET  /api/state  JSON：WS 连接、当前状态、已缓冲字节
+//   GET  /api/state  JSON：WS 连接、当前状态、已缓冲字节、电池电量（battery 对象）
 //
 // 收完后在 loop() 里按 WEB_REPLAY_GAP_MS 的节奏补发成协议帧：
 //   START(device=airmic-web) -> AUDIO(640B S16LE) * N -> END
