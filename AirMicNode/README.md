@@ -5,7 +5,7 @@ AirType 的硬件端：ESP32-S3 SuperMini + INMP441 数字麦克风 + PTT 按键
 **定位**：Wi-Fi 语音输入外设，不是蓝牙麦克风。固件只采集与推流，不实现 ASR；
 PC 端把裸 PCM 写进虚拟声卡 `CABLE Input`，并按下/松开**右 Ctrl** 触发搜狗语音输入，
 **识别与上屏全部由搜狗输入法完成**。旧的自研 TSF 输入法 / 本地 sherpa ASR 链路的
-源码与配置已从仓库移除，详见 [docs/SOGOU_BRIDGE.md](../AirTypeIME/docs/SOGOU_BRIDGE.md)。
+源码与配置已从仓库移除，详见 [docs/SOGOU_BRIDGE.md](../AirTypeApp/docs/SOGOU_BRIDGE.md)。
 
 ## 已实现功能
 
@@ -94,7 +94,7 @@ cp include/secrets.h.example include/secrets.h
 
 配网页面的地址栏**只在 NVS 里已配过时回填**；没配过就留空，占位符显示编译期默认。留空保存不会把编译期默认写进 NVS，`secrets.h` 因此始终是兜底权威。串口 JSON 与网页表单等价。
 
-PC 端桥接程序默认监听局域网，见 `AirTypeIME/config/sogou_bridge.json`：
+PC 端桥接程序默认监听局域网，见 `AirTypeApp/config/sogou_bridge.json`：
 
 ```json
 "bind": "0.0.0.0",
@@ -148,9 +148,7 @@ SuperMini 的引脚是 **2.54mm 间距、半孔 + 通孔混合焊盘**：焊排�
 无硬件时先验证帧协议能被桥接程序正确接受：
 
 ```powershell
-python ../AirTypeIME/tools/mock_airmic.py --duration-ms 300
-# 或
-& "../AirTypeIME/installer/tools/simulate_voice.ps1" -DurationMs 300
+& "../AirTypeApp/installer/tools/simulate_voice.ps1" -DurationMs 300
 ```
 
 上电后串口应依次出现 `[WiFi] 已连接` → `[WS] 已连接` → 状态灯进入待机慢闪。
@@ -159,7 +157,7 @@ python ../AirTypeIME/tools/mock_airmic.py --duration-ms 300
 
 ## 帧协议 v1
 
-完整规范见 [../AirTypeIME/docs/PROTOCOL.md](../AirTypeIME/docs/PROTOCOL.md)。固件侧只做这些事：
+完整规范见 [../AirTypeApp/docs/PROTOCOL.md](../AirTypeApp/docs/PROTOCOL.md)。固件侧只做这些事：
 
 ```
 [0]=0xA1 [1]=0x01 [2]=kind [3]=0 [4..5]=seq:u16 LE [6..7]=payload_len:u16 LE [8..]=payload

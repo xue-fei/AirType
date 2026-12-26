@@ -16,7 +16,7 @@
 //      - 未知字段忽略，支持标准 JSON 字符串转义
 //
 // 另外两个可选字段（缺省 = 用 airmic_config.h / secrets.h 里的编译期默认值）：
-//   - "host": PC 端 AirTypeIME 的地址（IP 或主机名）
+//   - "host": PC 端 AirTypeApp（桥接程序）的地址（IP 或主机名）
 //   - "port": 端口，写成数字或字符串都行
 // 二者必须成对出现，只填一个会被 hostPortValid() 判为非法。
 //
@@ -43,7 +43,7 @@ constexpr uint16_t AIRMIC_PORT_MAX    = 65535;
 struct WifiCredentials {
     std::string ssid;
     std::string pass;
-    /// PC 端 AirTypeIME 地址。空 = 用编译期默认（airmic_config.h / secrets.h）。
+    /// PC 端 AirTypeApp（桥接程序）地址。空 = 用编译期默认（airmic_config.h / secrets.h）。
     std::string host;
     /// PC 端端口。0 = 用编译期默认。
     uint16_t    port = 0;

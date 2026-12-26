@@ -291,7 +291,7 @@ String Provisioning::renderPage(const char* message, bool isError,
               "</style></head><body><main>");
     html += F("<h1>AirMic 配网</h1>");
     html += F("<p class=\"tip\">选择 Wi-Fi 并填写密码，保存后设备自动重启并接入 "
-              "AirTypeIME。换了 PC 就连带把「PC 端地址」改成新机器的 IP。"
+              "AirTypeApp 桥接程序。换了 PC 就连带把「PC 端地址」改成新机器的 IP。"
               "<br>也可以直接用串口发 <code>SSID:密码</code>。</p>");
     if (message != nullptr) {
         html += F("<div class=\"msg ");
@@ -315,7 +315,7 @@ String Provisioning::renderPage(const char* message, bool isError,
               "<label for=\"pass\">Wi-Fi 密码</label>"
               "<input id=\"pass\" name=\"pass\" type=\"password\" maxlength=\"63\" "
               "autocomplete=\"off\" placeholder=\"开放网络可留空\">"
-              "<label for=\"host\">PC 端地址（AirTypeIME 所在机器）</label>"
+              "<label for=\"host\">PC 端地址（AirTypeApp 所在机器）</label>"
               "<input id=\"host\" name=\"host\" maxlength=\"64\" "
               "autocomplete=\"off\" placeholder=\"留空 = 用编译期默认 ");
     html += AIRTYPE_HOST;  // 编译期常量，非用户输入

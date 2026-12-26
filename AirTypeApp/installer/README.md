@@ -39,7 +39,7 @@ VERIFY.md                      安装后自检指引
 powershell -ExecutionPolicy Bypass -File build_inno.ps1
 ```
 
-`build_inno.ps1` 会先判断 `AirTypeApp\bin\Release\net48\AirType.exe` 是否缺失或比源码旧，
+`build_inno.ps1` 会先判断 `bin\Release\net48\AirType.exe` 是否缺失或比源码旧，
 必要时自动 `dotnet build -c Release`，然后核对全部源文件再调 ISCC 编译。
 需已安装 Inno Setup 6（编译器 `ISCC.exe`）；中文界面用官方 `ChineseSimplified.isl`
 （备份在 `installer\languages\`），放进 Inno Setup 的 `Languages\` 目录即可。
@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File build_inno.ps1
 | 位置 | 值 |
 |---|---|
 | `airtype.iss` | `#define MyAppVersion "0.4.0"` |
-| `AirTypeApp/AirTypeApp.csproj` | `<Version>0.4.0</Version>`（同时写 `AssemblyVersion` / `FileVersion`） |
+| `AirTypeApp.csproj`（installer 的上一级） | `<Version>0.4.0</Version>`（同时写 `AssemblyVersion` / `FileVersion`） |
 | `AirType.exe` 文件版本 | `0.4.0.0`（由 csproj 决定，编译后可查文件属性） |
 
 另有一层安装时保险：`airtype.iss` 的 `AfterInstall: CheckExeVersion` 会在安装过程中

@@ -18,8 +18,8 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
-$Repo = Split-Path (Split-Path $Root -Parent) -Parent
-$App  = Join-Path $Repo 'AirTypeApp'
+$Root = $PSScriptRoot                      # AirTypeApp\installer
+$App  = Split-Path $Root -Parent           # AirTypeApp（源码、config、docs 都在这里）
 $Dist = Join-Path $Root 'dist'
 $Iss  = Join-Path $Root 'airtype.iss'
 

@@ -1,3 +1,6 @@
 # .NET 编译产物不入库（交付只取 bin/Release/net48/AirType.exe）
 bin/
 obj/
+*.exe
+*.log
+.vs/

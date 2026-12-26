@@ -1,5 +1,5 @@
 #pragma once
-// AirMic Node <-> AirTypeIME 帧协议 v1，见 ../AirTypeIME/docs/PROTOCOL.md
+// AirMic Node <-> AirTypeApp 帧协议 v1，见 ../AirTypeApp/docs/PROTOCOL.md
 //
 // 8 字节帧头，全部 Little Endian：
 //   [0] magic 0xA1  [1] version 0x01  [2] kind  [3] flags(0)

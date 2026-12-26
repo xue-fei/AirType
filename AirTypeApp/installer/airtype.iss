@@ -18,7 +18,6 @@
 ;
 ; 旧 TSF 安装脚本（含版本目录隔离 / DLL 让路 / profile 清理逻辑）已停用，
 ; 完整内容保留在 git 历史里：git show <替换前提交>:AirTypeIME/installer/airtype.iss
-;
 ; 构建：powershell -ExecutionPolicy Bypass -File build_inno.ps1
 ;----------------------------------------------------------------------
 
@@ -60,7 +59,7 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 ; 桥接主程序：单 exe，WS 服务 + 虚拟麦 + 右 Ctrl + 状态界面全在里面。
-Source: "..\..\AirTypeApp\bin\Release\net48\{#MyAppExe}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: CheckExeVersion
+Source: "..\bin\Release\net48\{#MyAppExe}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: CheckExeVersion
 ; 用户会自己改快捷键 / 端口，所以配置只在首次安装时投放，升级不覆盖。
 Source: "..\config\sogou_bridge.json";          DestDir: "{app}\config"; Flags: onlyifdoesntexist
 ; 无硬件协议自检：伪装成 AirMic 推一段音频，验证桥接能收帧并正常收尾。

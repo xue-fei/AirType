@@ -62,12 +62,13 @@ namespace AirType
 
         private static string FindConfig()
         {
+            // 安装版：exe 与 config 同级（{app}\AirType.exe + {app}\config\sogou_bridge.json）。
+            // 开发时：exe 在 AirTypeApp\bin\Release\net48，要上溯三级才到 AirTypeApp\config。
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
             var candidates = new[]
             {
                 Path.Combine(baseDir, "config", "sogou_bridge.json"),
-                Path.GetFullPath(Path.Combine(baseDir, "..", "..", "config", "sogou_bridge.json")),
-                Path.GetFullPath(Path.Combine(baseDir, "..", "..", "AirTypeIME", "config", "sogou_bridge.json"))
+                Path.GetFullPath(Path.Combine(baseDir, "..", "..", "..", "config", "sogou_bridge.json"))
             };
             foreach (var p in candidates) if (File.Exists(p)) return p;
             return "";

@@ -388,7 +388,7 @@ void setup() {
     Serial.begin(115200);
     delay(200);
     Serial.println();
-    Serial.println("=== AirMic Node / AirTypeIME 帧协议 v1 ===");
+    Serial.println("=== AirMic Node / AirTypeApp 帧协议 v1 ===");
     // 深睡唤醒是一次完整重启；此时 PTT 还按着，不能让 waitPttHold() 误判成强制配网。
     const bool wokeByPtt =
         esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0;
