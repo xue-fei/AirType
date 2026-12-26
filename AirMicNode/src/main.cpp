@@ -5,6 +5,10 @@
 //   松开     -> 排空在途音频帧 -> END；按住 < 250ms 则发 CANCEL
 //   服务端   -> STATUS(recognizing/done/cancelled/error) + TEXT
 //
+// 当前服务端是 PC 端 sogou_bridge.py：它把 PCM 写进虚拟声卡 CABLE Input，
+// 按下/松开右 Ctrl 触发搜狗语音输入，识别与上屏由搜狗完成。
+// 因此 TEXT 帧是**空串占位**（仅为兼容 v1 客户端收尾），固件不会再打印识别文字。
+//
 // seq 采用全局连续递增（不做「每段从 0 重置」）：服务端 Session 用
 // last_seq+1 做诊断，连续递增可避免每段开头都产生一条 seq 告警；
 // 协议 v1 并不要求 START 的 seq 必须是 0。

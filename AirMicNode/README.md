@@ -1,8 +1,11 @@
 # AirMic Node
 
-AirType 的硬件端：ESP32-S3 SuperMini + INMP441 数字麦克风 + PTT 按键 + 板载 WS2812，通过 Wi-Fi WebSocket 把语音推给 PC 端 [AirTypeIME](../AirTypeIME/README.md)。
+AirType 的硬件端：ESP32-S3 SuperMini + INMP441 数字麦克风 + PTT 按键 + 板载 WS2812，通过 Wi-Fi WebSocket 把语音推给 PC 端桥接程序 `sogou_bridge.py`（端口 8765）。
 
-**定位**：Wi-Fi 语音输入外设，不是蓝牙麦克风。不实现 ASR，ASR 与文本注入全在 PC 端。
+**定位**：Wi-Fi 语音输入外设，不是蓝牙麦克风。固件只采集与推流，不实现 ASR；
+PC 端把裸 PCM 写进虚拟声卡 `CABLE Input`，并按下/松开**右 Ctrl** 触发搜狗语音输入，
+**识别与上屏全部由搜狗输入法完成**。旧的自研 TSF 输入法 / 本地 sherpa ASR 链路的
+源码与配置已从仓库移除，详见 [docs/SOGOU_BRIDGE.md](../AirTypeIME/docs/SOGOU_BRIDGE.md)。
 
 ## 已实现功能
 
@@ -89,13 +92,18 @@ cp include/secrets.h.example include/secrets.h
 
 配网页面的地址栏**只在 NVS 里已配过时回填**；没配过就留空，占位符显示编译期默认。留空保存不会把编译期默认写进 NVS，`secrets.h` 因此始终是兜底权威。串口 JSON 与网页表单等价。
 
-PC 端需要监听局域网，把 `AirTypeIME/config/airtype.toml` 改成：
+PC 端桥接程序默认监听局域网，见 `AirTypeIME/config/sogou_bridge.json`：
 
-```toml
-[server]
-bind = "0.0.0.0"
-port = 8765
+```json
+"bind": "0.0.0.0",
+"port": 8765,
+"path": "/ws",
+"hotkey": "rctrl",
+"hotkey_mode": "hold"
 ```
+
+本机编译期默认已写在 `include/secrets.h`（gitignore）：`AIRTYPE_HOST=192.168.2.177`、
+`AIRTYPE_PORT=8765`。配网页面的「PC 地址」留空即用这两个值，换 PC 只需重新配网。
 
 ### 2. 接线
 
@@ -115,19 +123,37 @@ python -m platformio test  -d . -e native             # 纯逻辑单测（帧协
 
 首次编译会自动下载 ESP32 platform、Xtensa 工具链与依赖库。
 
+也可以一键编译 + 烧录（自动挑 USB 串口，插上设备后直接跑）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\flash.ps1 -Build -Monitor
+```
+
+`flash.ps1` 会检查 PlatformIO、枚举串口、编译并上传；卡在 `Connecting...` 时
+按住板上 BOOT 键再点一下 RESET 进入下载模式后重试。
+
 SuperMini 的引脚是 **2.54mm 间距、半孔 + 通孔混合焊盘**：焊排针可直插面包板做原型，也可以贴焊在载板上。板载 WS2812 在 **GPIO48**，灯效直接用，不用外接 LED。
 
 ### 4. 联调
 
-```bash
-# PC 端（另一个终端）
-cd AirTypeIME && cargo run -p airtype-daemon -- config/airtype.toml
-
-# 无硬件时，先验证「固件将发出的帧」能被 PC 端正确接受
-cd AirMicNode && python tools/verify_ime_bridge.py --host 127.0.0.1
+```powershell
+# PC 端（另一个终端）：启动桥接服务
+& "$env:ProgramFiles\AirType\tools\start_sogou_bridge.ps1"
+# 或仓库内直接跑
+python ../AirTypeIME/tools/sogou_bridge.py --config ../AirTypeIME/config/sogou_bridge.json
 ```
 
-上电后串口应依次出现 `[WiFi] 已连接` → `[WS] 已连接` → 状态灯进入待机慢闪。按住 PTT 说话、松开，串口打印 `START / END / [STATUS] done / [TEXT] ...`。
+无硬件时先验证帧协议能被桥接程序正确接受：
+
+```powershell
+python ../AirTypeIME/tools/mock_airmic.py --duration-ms 300
+# 或
+& "../AirTypeIME/installer/tools/simulate_voice.ps1" -DurationMs 300
+```
+
+上电后串口应依次出现 `[WiFi] 已连接` → `[WS] 已连接` → 状态灯进入待机慢闪。
+按住 PTT 说话、松开，串口打印 `START / END / [STATUS] done / [TEXT]`，
+其中 `[TEXT]` 为空是**故意的**（桥接不产出文本，识别文字由搜狗直接上屏）。
 
 ## 帧协议 v1
 
@@ -182,10 +208,14 @@ cd AirMicNode && python tools/verify_ime_bridge.py --host 127.0.0.1
 |---|---|
 | `pio run -e supermini` | **SUCCESS**，无编译警告；RAM 15.4%（50508 / 327680 B）、Flash 70.4%（922413 / 1310720 B）；`firmware.bin` 922784 B；链接进 `sdk/esp32s3/qio_qspi/` 的 `spiram*.c.obj`，证明 quad PSRAM 已按 `qio` 编入 |
 | `pio run -e esp32s3` | **SUCCESS**，无编译警告；`firmware.bin` 862KB；RAM 15.3%（50200 / 327680 B）、Flash 26.4%（882233 / 3342336 B） |
-| `pio test -e native` | **30 / 30 PASSED**（`test_protocol` 9 + `test_wifi_credentials` 21）：帧头字节布局与 Rust `protocol.rs` 的 `header_layout_is_stable` 逐字节对齐；凭据解析覆盖 `"SSID:PASS"`、JSON 转义 / `\uXXXX` 代理对、URL 解码、32/63 字节边界，以及 `host`/`port` 的成对校验、字符集与端口范围 |
+| `pio test -e native` | **30 / 30 PASSED**（`test_protocol` 9 + `test_wifi_credentials` 21）：帧头字节布局与 PC 端 `sogou_bridge.py` 的 `make_frame` / `parse_frame` 逐字节对齐；凭据解析覆盖 `"SSID:PASS"`、JSON 转义 / `\uXXXX` 代理对、URL 解码、32/63 字节边界，以及 `host`/`port` 的成对校验、字符集与端口范围 |
 | `tools/verify_ime_bridge.py` 打真实 daemon | **3 / 3 PASS**：正常 PTT（含 u16 seq 回绕 + PING/PONG）、连续 seq 多段会话、短按取消；服务端均正常回 `done` + `TEXT` / `cancelled` 且无 `error` |
 
-工具链：PlatformIO Core 6.2.0 / espressif32 6.13.0 / Arduino-ESP32 2.0.17（IDF 4.4）/ WebSockets 2.7.3 / Adafruit NeoPixel 1.15.5。
+工具链：PlatformIO Core 6.2.0 / espressif32 6.13.0 / Arduino-ESP32 2.0.17（IDF 4.4）/ WebSockets 2.7.3 / Adafruit NeoPixel 1.16.0。
+
+**本次交付（2026-12-26）**：`tools/flash.ps1` 一键编译刷机脚本、`include/secrets.h`
+（本机 PC 地址 192.168.2.177:8765）、文档改为搜狗桥接方案；重新编译 `firmware.bin` 915 KB 成功。
+本机只枚举到 COM1，ESP32-S3 SuperMini 尚未接入，刷机待插线后执行。
 
 `supermini` 与 `esp32s3` 两个 env 的差异只在构建配置（Flash 4MB / quad PSRAM / USB CDC），**GPIO 完全一致**，固件源码无差异。
 
@@ -199,5 +229,5 @@ cd AirMicNode && python tools/verify_ime_bridge.py --host 127.0.0.1
 - **连续按键**：上一段识别结果尚未返回时（`Uploading`），新按键会被忽略，避免并发 ASR 与 seq 错乱。
 - **编码**：v1 裸 PCM 256kbps，与既有三端音频流系统一致；换 Opus / ADPCM 只需改 `START` 的 `codec` 与 PC 端 `audio.rs` 的解码层。
 - **电源管理**：只做了 modem sleep 与录音时高性能切换，未做轻休眠/按键唤醒（会断 Wi-Fi，需重连策略配合）。
-- **PC 端注入**：目前 AirTypeIME 默认是 `inject.mode = "none"`（只写日志）；要真把文字打进输入框需改成 `clipboard_paste`，或后续补 TSF 外壳。
+- **上屏依赖搜狗**：固件与桥接程序都不做文本注入；搜狗语音输入必须已开启、麦克风设为 `CABLE Output`、语音快捷键保持默认右 Ctrl，否则桥接只会转发音频而不出字。
 - 音频采集跑在 core 0，WebSocket 跑在 Arduino loop（core 1），避免跨任务调用非线程安全的 `WebSocketsClient`。

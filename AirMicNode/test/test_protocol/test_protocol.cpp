@@ -10,9 +10,9 @@ using namespace airmic;
 void setUp() {}
 void tearDown() {}
 
-// 与 AirTypeIME/crates/airtype-core/src/protocol.rs 的
-// `header_layout_is_stable` 断言逐字节对齐。
-void test_header_layout_matches_rust_side() {
+// 帧头字节布局固定断言，与 PC 端 tools/sogou_bridge.py 的
+// make_frame() / parse_frame() 逐字节对齐。
+void test_header_layout_is_stable() {
     uint8_t out[16] = {0};
     const uint8_t payload[2] = {0x10, 0x20};
     const size_t n = encodeFrame(K_AUDIO, 0x0102, payload, 2, out, sizeof(out));
@@ -136,7 +136,7 @@ void test_parse_status_state() {
 
 int main(int, char**) {
     UNITY_BEGIN();
-    RUN_TEST(test_header_layout_matches_rust_side);
+    RUN_TEST(test_header_layout_is_stable);
     RUN_TEST(test_empty_frame_is_header_only);
     RUN_TEST(test_seq_wraparound_is_little_endian);
     RUN_TEST(test_20ms_pcm_frame_size);

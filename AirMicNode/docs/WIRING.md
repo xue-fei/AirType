@@ -15,8 +15,8 @@
 | INMP441 `SCK` / BCLK | 4 | 安全 GPIO，已引出 |
 | INMP441 `WS` / LRCK | 5 | 安全 GPIO，已引出 |
 | INMP441 `SD` / DOUT | 6 | 安全 GPIO，已引出 |
-| PTT 按键 | 7 | 安全 GPIO，已引出 |
-| 单色状态灯（不用） | 2 | 安全 GPIO，已引出 |
+| PTT 按键 | 2 | 安全 GPIO，已引出；高电平有效 |
+| 单色状态灯（不用） | 7 | 安全 GPIO，已引出 |
 | **板载 WS2812** | **48** | **板载 RGB，正好对应** |
 
 SuperMini 已板载 **USB-C、LDO、BOOT 按键、WS2812**，所以外部只需接 **INMP441 + PTT 按键**。
@@ -29,7 +29,8 @@ ESP32-S3 SuperMini
   ├─ GPIO5 ─── INMP441 WS
   ├─ GPIO6 ─── INMP441 SD
   ├─ GND  ─── INMP441 L/R      ← 左声道
-  └─ GPIO7 ─── PTT 按键 ── GND  ← 内部上拉，不用外部元件
+  ├─ GPIO2 ─── PTT 按键 ─── 3V3 ← 按下 3.3V / 松开 0V，高电平有效
+  └─ GPIO2 ─── [ 10kΩ ] ── GND ← 外部下拉，保证松开是稳定的 0V
   （WS2812 板载，无需接线；USB-C 供电 + 下载）
 ```
 
@@ -58,8 +59,8 @@ ESP32-S3 SuperMini
 | INMP441 `SCK` / BCLK | 4 | `PIN_I2S_BCLK` |
 | INMP441 `WS` / LRCK | 5 | `PIN_I2S_WS` |
 | INMP441 `SD` / DOUT | 6 | `PIN_I2S_DIN` |
-| PTT 按键 | 7 | `PIN_PTT` |
-| 单色状态灯（不用） | 2 | `PIN_LED` |
+| PTT 按键 | 2 | `PIN_PTT` |
+| 单色状态灯（不用） | 7 | `PIN_LED` |
 | WS2812 RGB（板载） | 48 | `PIN_WS2812` |
 
 **避开这些脚**：GPIO0 / 3 / 45 / 46（strapping）、19 / 20（USB D-/D+，SuperMini 已接 USB-C）、26~32（Flash / PSRAM）、33~37（Octal PSRAM 板）。
@@ -84,11 +85,14 @@ INMP441 输出 24bit 二补码、MSB first，左对齐在一个 32bit slot 里�
 ## PTT 按键
 
 ```
-GPIO7 ────┬──── [ 按键 ] ──── GND
-          └── INPUT_PULLUP（固件内部开启）
+3V3 ──── [ 按键 ] ────┬──── GPIO2
+                      └──── [ 10kΩ ] ──── GND   （外部下拉）
 ```
 
-按下为低电平（`AIRMIC_PTT_ACTIVE_LOW=1`）。若用外部上拉/高电平有效，把宏改成 `0`。
+**按下 3.3V、松开 0V = 高电平有效**，对应 `AIRMIC_PTT_ACTIVE_LOW=0`（在
+`include/airmic_config.h`），`PttButton` 用 `INPUT` 而非 `INPUT_PULLUP`。
+外部下拉电阻必须有，否则 GPIO 悬空会乱触发；若用的是自带下拉的按键模块可省。
+反过来若按键接 GND（按下为低电平），把宏改回 `1`，固件会自动开内部上拉、省掉外部电阻。
 
 **行为**：按下立刻开始录音（不丢说话开头）；松开时按住时长 < 250ms 判为「取消」，发 `CANCEL` 丢弃整段；否则发 `END` 触发识别。
 
@@ -97,7 +101,7 @@ GPIO7 ────┬──── [ 按键 ] ──── GND
 方案 A（默认）：单色 LED + 限流电阻
 
 ```
-GPIO2 ──── [ 330Ω ] ──── LED 阳极
+GPIO7 ──── [ 330Ω ] ──── LED 阳极
 LED 阴极 ─────────────── GND
 ```
 

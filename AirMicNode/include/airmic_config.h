@@ -58,9 +58,12 @@ static constexpr uint16_t PROVISION_SCAN_MAX   = 12;     // 页面最多列出�
 #ifndef AIRMIC_LED_ACTIVE_HIGH
 #  define AIRMIC_LED_ACTIVE_HIGH 1
 #endif
-// 1 = 按键另一端接 GND，内部上拉，按下为低电平
+// 按键电平极性：
+//   1 = 按键另一端接 GND，内部上拉，按下为低电平
+//   0 = 按键另一端接 3V3，按下为高电平（需外部下拉 10kΩ 到 GND，松开才是 0V）
+// 本机实接 GPIO2、按下 3.3V / 松开 0V，故用 0。
 #ifndef AIRMIC_PTT_ACTIVE_LOW
-#  define AIRMIC_PTT_ACTIVE_LOW 1
+#  define AIRMIC_PTT_ACTIVE_LOW 0
 #endif
 // INMP441 的 L/R 接 GND = 左声道，接 VDD = 右声道。
 // 若采集出来全为 0 或噪声，把这里改成 0 即可切到右声道。
@@ -78,8 +81,8 @@ static constexpr uint16_t PROVISION_SCAN_MAX   = 12;     // 页面最多列出�
 static constexpr int PIN_I2S_BCLK = 4;   // INMP441 SCK
 static constexpr int PIN_I2S_WS   = 5;   // INMP441 WS / LRCK
 static constexpr int PIN_I2S_DIN  = 6;   // INMP441 SD / DOUT
-static constexpr int PIN_PTT      = 7;   // 按键 -> GND
-static constexpr int PIN_LED      = 2;   // 单色状态灯（串 330Ω）
+static constexpr int PIN_PTT      = 2;   // 按键 -> 3V3，高电平有效（外部下拉 10kΩ）
+static constexpr int PIN_LED      = 7;   // 单色状态灯（串 330Ω，仅非 WS2812 模式使用）
 
 // 板载 WS2812 信号脚：ESP32-S3 SuperMini 固定在 GPIO48（与板载红色
 // 状态灯共用）。可在 secrets.h 里覆盖。
@@ -96,7 +99,7 @@ static constexpr uint16_t FRAME_MS           = 20;
 static constexpr size_t   SAMPLES_PER_FRAME   = SAMPLE_RATE * FRAME_MS / 1000;  // 320
 static constexpr size_t   PCM_BYTES_PER_FRAME = SAMPLES_PER_FRAME * 2;          // 640
 static constexpr uint8_t  I2S_RAW_BYTES_PER_SAMPLE = 4;  // INMP441: 24bit 左对齐于 32bit slot
-static constexpr size_t   AUDIO_QUEUE_LEN    = 8;        // 640B × 8 ≈ 5KB
+static constexpr size_t   AUDIO_QUEUE_LEN    = 32;       // 640B × 32 ≈ 20KB / 640ms 缓冲
 
 // ---- 交互与超时 --------------------------------------------------------
 static constexpr uint32_t PTT_DEBOUNCE_MS   = 25;    // 按键消抖
