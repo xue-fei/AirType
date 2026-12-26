@@ -33,15 +33,16 @@ Windows 版搜狗输入法的语音输入只从**系统录音设备**读数据�
 
 | 依赖 | 用途 | 本机检测 |
 |---|---|---|
-| Python 3.8+ | 跑 `sogou_bridge.py`，零第三方依赖 | ✅ 3.10（自检/启动脚本）/ 3.13（固件工具链） |
+| .NET Framework 4.8 | 跑 `AirType.exe`，系统自带 | ✅ 4.8.10008 |
 | 搜狗输入法 Windows 版（含语音组件） | 识别并上屏 | ✅ `SGTool` / `sogou_voice_assistant` 运行中 |
-| VB-Audio Virtual Cable | 提供 CABLE Input / CABLE Output | ❌ 驱动包已下载，待管理员安装（UAC） |
+| VB-Audio Virtual Cable | 提供 CABLE Input / CABLE Output | ✅ 已装（`CABLE Input` / `CABLE Output` 均在） |
 | Inno Setup 6 + 中文语言包 | 编译安装包 | ✅ 6.7.3 + `ChineseSimplified.isl` |
+| .NET SDK | 编译 `AirType.exe` | ✅ 9.0.321（`dotnet build` 可编 net48） |
 | PlatformIO 6.2.0 / espressif32 6.13.0 | 编译固件 | ✅ 已装 |
-| AirMic Node | 采集 + Wi-Fi 推流 | 固件已编译 `firmware.bin`，待插线刷机 |
+| AirMic Node | 采集 + Wi-Fi 推流 | ✅ 固件已刷入并联网（`192.168.2.197`） |
 
-`check_sogou_bridge.ps1` 会逐项检查并给结论。当前本机结论：只差 VB-CABLE 与搜狗侧设置；
-端口 8765 空闲，旧 TSF 输入法未注册（不需要清理）。
+程序窗口里的「环境自检」会逐项检查并给结论：虚拟麦是否找到、桥接是否在跑、
+AirMic 是否已连、设备网页是否可达、是否处于 dry-run。
 
 ## 4. 配置步骤（一次）
 
@@ -75,22 +76,20 @@ Windows 版搜狗输入法的语音输入只从**系统录音设备**读数据�
 
 ## 5. 启动与验证
 
-系统默认 `Restricted` 执行策略会禁掉 `.ps1`。**推荐双击** `installer\tools\start_bridge.cmd`
-（或安装包创建在开始菜单的「启动 AirType 桥接」），它内部带 `-ExecutionPolicy Bypass`；
-手工跑 `.ps1` 则在当前窗口先执行一次 `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force`
-（不改系统设置、不需管理员）。
+0.4.0 起**双击 `AirType.exe` 即可**（开始菜单「AirType 语音输入桥接」），
+不再需要 Python，也不会被 PowerShell 执行策略拦。窗口打开即开始监听 8765。
+
+协议自检用 `--dry-run` 起测试实例（不写虚拟麦、不注入按键），8765 被正式实例占用时换 8767：
 
 ```powershell
-cd installer\tools
-.\check_sogou_bridge.ps1                  # 环境自检（只读）
-.\start_sogou_bridge.ps1 -DryRun          # 不碰声卡/按键，只验证协议
+.\AirType.exe --port 8767 --dry-run
 ```
 
-另开终端，用任一现有客户端伪装 AirMic 推流：
+另开终端，用任一客户端伪装 AirMic 推流：
 
 ```powershell
-.\simulate_voice.ps1 -DurationMs 300      # PowerShell，零依赖
-python ..\..\tools\mock_airmic.py --duration-ms 300
+.\simulate_voice.ps1 -DurationMs 300 -Port 8767   # PowerShell，零依赖
+python tools\mock_airmic.py --duration-ms 300 --port 8767
 ```
 
 预期回帧序列：
@@ -102,14 +101,13 @@ python ..\..\tools\mock_airmic.py --duration-ms 300
 [TEXT]                              ← 空串占位，本方案不产出文本
 ```
 
-正式启动：
-
-```powershell
-.\start_sogou_bridge.ps1
-```
+正式启动就是双击快捷方式。窗口里应看到「链路状态」页 `Wi-Fi / WebSocket` 为「已连接 /ws」，
+按住 PTT 时 `虚拟麦 CABLE Input` 与 `搜狗语音输入（右 Ctrl）` 两行变绿。
 
 然后打开记事本、把输入法切到搜狗、光标点进正文，按住 AirMic PTT 说一句、松开，
 文字应出现在光标处。
+
+**关闭窗口 = 停止桥接并退出**：会断开 WS、关闭虚拟麦、强制松开右 Ctrl，不会留下悬挂按键。
 
 ## 6. 配置项（`config/sogou_bridge.json`）
 
@@ -126,25 +124,41 @@ python ..\..\tools\mock_airmic.py --duration-ms 300
 命令行可覆盖：`--port`、`--bind`、`--hotkey`、`--hotkey-mode`、`--device-keyword`、
 `--tail-flush-ms`、`--dry-run`、`--list-devices`。
 
+`AirType.exe` 与旧 Python 桥接**读同一份 `sogou_bridge.json`、认同一组命令行参数**，
+两边行为一致，可以交替使用做对照。`AirType.exe` 额外支持 `--config <路径>`。
+
 ## 7. 实现要点
 
+- **单 exe**：0.4.0 起桥接本体是 `AirTypeApp`（.NET Framework 4.8 WinForms）。
+  WebSocket 用 `TcpListener` + 手写 RFC6455 握手/掩码/分片，**不用 `HttpListener`**
+  （绑 `0.0.0.0:8765` 需要 `netsh` URL ACL 管理员权限）。
+- **waveOut 移植**：`[DllImport("winmm.dll")]` 调 `waveOut*`，8 个缓冲轮转；
+  `WAVEHDR` 用 `GCHandle` 固定、PCM 数据用 `AllocHGlobal` 分配，避免 GC 移动后
+  回调写到野地址（这是 C# 移植最容易踩的坑）。
+- **右 Ctrl**：`[DllImport("user32.dll")]` 的 `keybd_event` / `MapVirtualKeyW`，
+  左右 Ctrl 的扫描码规则与 Python 版一致。
+- **状态界面**：`MainForm` 直接读进程内内存快照（`BridgeCore.GetSnapshot()`），
+  500ms 刷新；设备数据每 3s 由 `DeviceStatePoller` 拉 `/api/state`。
+  因为都在同一进程，不需要额外起状态 HTTP 服务，也没有跨域问题。
+- **关闭即停**：`OnFormClosing` 无条件 `Dispose()` → `Stop()` → `ForceRelease()`，
+  不会出现「关窗口但桥接还在跑」或「右 Ctrl 卡住」。
 - **协议不动**：仍用 v1 的 8 字节小端头帧；服务端回 `STATUS(ready/recognizing/done/cancelled)`
   与 `PONG`，固件状态机靠 `STATUS done` 回到 Idle，无需改一行固件代码。
 - **TEXT 空串占位**：`mock_airmic.py` / `simulate_voice.ps1` 等客户端等 TEXT 才收尾，
   桥接不产出文本，故发空串；且刻意与 `STATUS done` 错开 20ms，否则两帧挤在同一 TCP 段里，
   客户端用 `select` 轮询会读不到第二帧、白等 15 秒超时。
-- **右 Ctrl 长按说话**：`Hotkey` 在 `hold` 模式下把 START 映射为 `keybd_event(VK_RCONTROL, 按下)`、
+- **右 Ctrl 长按说话**：`hold` 模式下 START 映射为 `keybd_event(VK_RCONTROL, 按下)`、
   END 映射为松开；右 Ctrl/右 Alt/右 Shift 属于扩展键，发送时带 `KEYEVENTF_EXTENDEDKEY`
   和 `MapVirtualKey` 扫描码，避免低级键盘钩子把它认成左 Ctrl。连接异常断开时会强制松开，
   不会把右 Ctrl 卡在按下状态。
-- **音频输出**：`ctypes` 调 `winmm` 的 `waveOut*`，以 16kHz/16bit/mono 打开虚拟播放设备，
-  由 Windows 音频引擎重采样到设备格式（本机用 `ToDesk Virtual Audio` 虚拟声卡实测：
-  打开、写 10×640 字节、`flush`、`close` 全部成功，无需自己重采样）。
+- **音频输出**：以 16kHz/16bit/mono 打开虚拟播放设备，由 Windows 音频引擎重采样到设备格式，
+  不需要自己重采样（本机 CABLE 实测：打开、写 640 字节帧、`flush`、`close` 全部成功）。
 - **尾音与取消**：END 先 `flush` 播完在途缓冲再松开快捷键；CANCEL 走 `waveOutReset` 丢弃在途。
 - **单会话锁**：全局一把锁 + 唯一虚拟麦，同一时刻只允许一个 PTT 会话，
   第二个 START 直接回 `STATUS error(another PTT session is active)`。
-- **端口冲突**：TSF 版输入法激活时占用 8765。切到本方案前先清理旧输入法，
-  或用 `--port 8767` 并同步改 AirMic 配置。
+- **端口冲突**：8765 被旧 TSF 输入法或另一个桥接实例占用时绑定失败；
+  窗口仍能正常打开，顶部显示「桥接已停止」、日志框写明原因。
+  用 `--port 8767` 并同步改 AirMic 配置。
 
 ## 8. 已知限制 / 风险
 
@@ -168,17 +182,44 @@ python ..\..\tools\mock_airmic.py --duration-ms 300
 老版本装过的 TSF DLL 若仍注册在 CTF/TIP（会抢 8765 端口），用
 `installer/tools/uninstall_legacy_tsf.ps1 -Apply` 清理。
 
-## 10. 本机验证记录（2026-12-26）
+## 10. 本机验证记录
+
+### 10.1 0.4.0（2026-12-26 晚，单 exe 形态）
 
 | 项目 | 结果 |
 |---|---|
-| `sogou_bridge.py --dry-run` + `mock_airmic.py` | ready → recognizing → done → TEXT，360ms 干净收尾 |
-| CANCEL 路径 | recognizing → cancelled，411ms 收尾 |
-| `simulate_voice.ps1 -DurationMs 300` | done 84ms、TEXT 87ms，总耗时 88ms |
-| `VirtualMic` 真实 waveOut（ToDesk 虚拟声卡） | 打开/写 6400 字节/flush/close 全部成功，丢弃 0 |
-| 右 Ctrl 按下/松开与左右区分 | 按下时 `0xA3=True`、`0xA2=False`，松开后全为假 |
-| 端到端（真实声卡 + 右 Ctrl + 600ms PTT） | 右 Ctrl 持续约 0.56s，写 19200 字节、丢弃 0，done/TEXT 正常 |
-| `check_sogou_bridge.ps1` | Python、脚本、搜狗进程、端口、旧 TSF 均正常；仅 VB-CABLE 缺失 |
-| Inno Setup 安装包编译 | ✅ 已装 6.7.3 + 官方中文语言包，产出 `installer/dist/AirType-Bridge-Setup-0.3.0-x64.exe`（2 MB，未签名） |
-| 固件编译 `pio run -e supermini` | ✅ SUCCESS，`firmware.bin` 915 KB（espressif32 6.13.0 / Arduino-ESP32 2.0.17） |
-| 固件刷机 | ⏳ 本机只枚举到 COM1，ESP32-S3 SuperMini 尚未接入；插上后跑 `AirMicNode/tools/flash.ps1` |
+| 编译 `dotnet build AirTypeApp -c Release` | 0 警告 0 错误，产物 41 KB |
+| exe 版本信息 | 文件版本 `0.4.0.0`、产品版本 `0.4.0`、`FileDescription=AirType 语音输入桥接` |
+| 窗口标题 | `AirType 语音输入桥接 v0.4.0`（读程序集版本，不写死） |
+| 窗口几何 | 窗口 460×505、客户区 444×466；最低顶层控件底边 y=450，底部留 16px，无裁切 |
+| Tab 三页 | 链路状态 13 个控件 / 电池电量 6 个 / 会话与配置 15 个，三页越界控件均为 0 |
+| Tab 页头宽度 | 按文本自适应，实测第 1 页 x∈4..61、第 2 页 x∈62..121（各约 58-60 px），**不是三等分**；点 x=5 / 63 / 123 分别选中第 1 / 2 / 3 页 |
+| 关闭语义 | 发 `WM_CLOSE` 后 0.3s 窗口消失、进程退出；8765 只剩 `TIME_WAIT`，`LISTENING` 已撤 |
+| `--dry-run` 协议自检 | `--port 8767 --dry-run` + `simulate_voice.ps1 -Port 8767 -DurationMs 300`：ready 82ms → recognizing 88ms → done 90ms → TEXT 92ms，总 94ms |
+| CANCEL 路径 | ready 80ms → recognizing 87ms → cancelled 88ms，总 90ms |
+| 设备自动重连 | 关掉桥接后 ESP32 掉线；重启桥接 6s 内重连 `ESTABLISHED`，远端端口 64353 → 64428（确属重新连接而非复用） |
+| 设备端 `/api/state` | `started=true`、`ws=true`、`state=idle`、`freeHeap≈253KB`、`battery.usb=true` / `level=充电中` |
+| 安装包编译 | `AirType-Bridge-Setup-0.4.0-x64.exe`，2,083 KB，`ProductVersion=0.4.0`，未签名 |
+| 版本一致性护栏 | 故意把 iss 的 `MyAppVersion` 改成 0.4.1 再跑 `build_inno.ps1`，`exit=1` 并报「版本不一致：airtype.iss 期望 0.4.1，但 AirType.exe 文件版本是 0.4.0.0」；还原后正常出包 |
+
+### 10.2 沿用的 0.3.0 结论（对应代码路径未改，本次未重测）
+
+| 项目 | 结果 |
+|---|---|
+| `VirtualMic` 真实 waveOut（ToDesk 虚拟声卡） | 打开 / 写 6400 字节 / flush / close 全部成功，丢弃 0 |
+| 右 Ctrl 按下 / 松开与左右区分 | 按下时 `0xA3=True`、`0xA2=False`，松开后全为假 |
+| 端到端（真实声卡 + 右 Ctrl + 600ms PTT） | 右 Ctrl 持续约 0.56s，写 19200 字节、丢弃 0 |
+| 固件 `pio run -e supermini` | SUCCESS，`firmware.bin` 915 KB（espressif32 6.13.0 / Arduino-ESP32 2.0.17） |
+
+### 10.3 实测踩到的两个坑
+
+1. **不要用 `TCM_GETITEMRECT` 跨进程量 Tab 页**。它是「`SendMessage` + 指针参数」，指针指向调用方进程的
+   地址空间，comctl32 在对方进程里解引用必然访问冲突——实测直接把 `AirType.exe` 崩在
+   `comctl32.dll`，异常码 `0xc000041d`（`AccessViolationException` at `CallWindowProc`）。
+   量界面几何只用 `GetWindowRect` / `GetClientRect` / `EnumChildWindows` 这类**无指针参数**的消息；
+   确实需要 `TCM_*` 时，先 `VirtualAllocEx` 在目标进程里分配缓冲再读回来。
+   另外 64 位下用 Python `ctypes` 调 Win32 必须显式写 `argtypes`，否则句柄和指针会被按 32 位 int 截断。
+2. **`CheckExeVersion` 只在安装时跑**。`AfterInstall` 是安装期钩子，编译阶段不会触发，
+   拿它当「编译期断言」是错的。所以版本一致性改由 `build_inno.ps1` 在调 ISCC 之前显式比对三处
+   （`airtype.iss` / `AirTypeApp.csproj` / exe 文件版本），不一致直接 `exit 1`；
+   `airtype.iss` 里那段只是防止有人绕过脚本直接编译的第二道保险。

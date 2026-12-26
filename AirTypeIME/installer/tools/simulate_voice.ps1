@@ -3,7 +3,7 @@
     模拟 AirMic Node 通过 WebSocket 推裸 PCM 帧，验证桥接服务的帧协议（零第三方依赖）。
 
 .DESCRIPTION
-    桥接服务（tools\start_sogou_bridge.ps1）按 config\sogou_bridge.json 起 WebSocket 服务。
+    桥接服务（AirType.exe）按 config\sogou_bridge.json 起 WebSocket 服务。
     本脚本伪装成 ESP32 麦克风连上去，依次发 START -> AUDIO... -> END，
     再接收 STATUS / TEXT 帧打印结果。用来在没有硬件时验证：
       - 桥接服务是否起来（端口在听）
@@ -150,8 +150,9 @@ try {
     [void]$ws.ConnectAsync($uri, $cts.Token).GetAwaiter().GetResult()
 } catch {
     Fail ("连接失败: $($_.Exception.Message)`n" +
-          "  1) 先运行 %ProgramFiles%\AirType\tools\start_sogou_bridge.ps1 启动桥接服务；`n" +
-          "  2) 确认端口与 %ProgramFiles%\AirType\config\sogou_bridge.json 的 port 一致。")
+          "  1) 先启动桥接：双击 %ProgramFiles%\AirType\AirType.exe（或开始菜单快捷方式）；`n" +
+          "  2) 确认端口与 %ProgramFiles%\AirType\config\sogou_bridge.json 的 port 一致；`n" +
+          "  3) 若 8765 已被正式实例占用，用 -Port 8767 并配合 AirType.exe --port 8767 --dry-run 测试。")
 }
 Log "已连接。" 'Green'
 
@@ -263,7 +264,7 @@ Log "首字=$first  总耗时=$([int]$recvWatch.ElapsedMilliseconds)ms" 'Yellow'
 if ($gotText) {
     Log '验证完成：帧已被桥接程序接收。本方案不产出文本，识别与上屏由搜狗输入法完成。' 'Green'
 } else {
-    Log '未收到最终文本（超时或服务无响应）。检查 DLL 是否已激活、注入模式是否为 clipboard_paste。' 'DarkYellow'
+    Log '未收到最终文本（超时或服务无响应）。检查窗口里是否有 AirMic 连接、端口是否被占用。' 'DarkYellow'
 }
 
 try { $ws.Dispose() } catch {}

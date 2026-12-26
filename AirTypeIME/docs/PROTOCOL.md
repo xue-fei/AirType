@@ -1,8 +1,9 @@
 # AirMic Node ↔ PC 端桥接 帧协议 v1
 
 > 固定 **裸 PCM / 16kHz / 16bit / 单声道 / S16LE**，20ms / 320 samples / 640 字节一帧。
-> 当前服务端是 `tools/sogou_bridge.py`：不做 ASR、不做文本注入，只把 PCM 写进
-> 虚拟声卡 `CABLE Input` 并按下/松开右 Ctrl 触发搜狗语音输入。
+> 当前服务端是 `AirType.exe`（0.4.0 起，.NET Framework 4.8 单 exe）：不做 ASR、不做文本注入，
+> 只把 PCM 写进虚拟声卡 `CABLE Input` 并按下/松开右 Ctrl 触发搜狗语音输入。
+> 仓库里 `tools/sogou_bridge.py` 是等价的旧 Python 实现，仅作对照，不再投放。
 
 ## 传输层
 

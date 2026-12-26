@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    安装 VB-Audio Virtual Cable（虚拟声卡），供 sogou_bridge.py 写 CABLE Input。
+    安装 VB-Audio Virtual Cable（虚拟声卡），供 AirType.exe 写 CABLE Input。
 
 .DESCRIPTION
     1. 从 VB-Audio 官方站点下载 VBCABLE_Driver_Pack43.zip 到 %TEMP%\AirType
