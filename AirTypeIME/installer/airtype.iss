@@ -78,9 +78,6 @@ Name: "{group}\AirType 语音输入桥接"; Filename: "{app}\{#MyAppExe}"; Worki
 Name: "{group}\查看自检指引"; Filename: "{app}\VERIFY.md"
 Name: "{commondesktop}\AirType 语音输入桥接"; Filename: "{app}\{#MyAppExe}"; WorkingDir: "{app}"; Tasks: desktopicon
 
-[Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"; Flags: unchecked
-
 [InstallDelete]
 ; 0.3.0 及更早版本装的是 Python 桥接 + 一堆脚本，升级后这些文件不再由 [Files] 管理。
 Type: files; Name: "{app}\tools\sogou_bridge.py"
